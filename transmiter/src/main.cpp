@@ -11,13 +11,19 @@ const int PIN_LED = 8;
 enum ScrollMode { MODE_VERTICAL, MODE_HORIZONTAL, MODE_RESOLUTION };
 ScrollMode currentMode = MODE_VERTICAL;
 
-// PRECISION CONSTANTS
-int baseResolution = 10; // Default 10 = 1:1 feel. 1 = 1/10th speed.
-float currentVelocity = 0;
-float accumulator = 0;
-float friction = 0.92;   // Higher = longer glide. 0.90-0.95 is sweet spot.
+// TUNED PULSE MULTIPLIER ENGINE
+// Target: B:1 = 2 physical clicks for 1 line scroll.
+// Logic: 1 Click adds (B * 10) sub-steps. 
+// We send 1 line every 20 sub-steps.
+// B:1 -> 1 click = 10 steps -> 2 clicks = 20 steps (1 line).
+// B:2 -> 1 click = 20 steps -> 1 click = 20 steps (1 line).
+int pulseMultiplier = 2; // Default B:2 (1:1 feel)
+float subStepBank = 0;    
 
-volatile int rawPulseCount = 0;
+volatile int physicalPulses = 0;
+volatile unsigned long lastPulseTime = 0;
+volatile unsigned long pulseInterval = 999;
+
 unsigned long lastStatusTime = 0;
 unsigned long lastBlinkTime = 0;
 bool ledState = false;
@@ -37,11 +43,14 @@ const uint8_t reportDescriptor[] = {
 };
 
 void IRAM_ATTR handleEncoder() {
+    unsigned long now = millis();
     int clk = digitalRead(PIN_CLK);
     static int lastCLK = -1;
     if (clk != lastCLK) {
-        if (digitalRead(PIN_DT) != clk) rawPulseCount++;
-        else rawPulseCount--;
+        pulseInterval = now - lastPulseTime;
+        lastPulseTime = now;
+        if (digitalRead(PIN_DT) != clk) physicalPulses++;
+        else physicalPulses--;
         lastCLK = clk;
     }
 }
@@ -83,7 +92,7 @@ void setup() {
     pAdv->addServiceUUID(hid->getHidService()->getUUID());
     pAdv->start();
 
-    Serial.println("PRECISION_READY");
+    Serial.println("READY_2_1");
 }
 
 void loop() {
@@ -113,40 +122,50 @@ void loop() {
         buttonPressed = false;
     }
 
-    // 3. MOMENTUM ENGINE
-    if (rawPulseCount != 0) {
-        int p = rawPulseCount;
-        rawPulseCount = 0;
+    // 3. TUNED PULSE MULTIPLIER (Input)
+    if (physicalPulses != 0) {
+        int p = physicalPulses;
+        physicalPulses = 0; // Process all buffered pulses
 
         if (currentMode == MODE_RESOLUTION) {
-            baseResolution = constrain(baseResolution + p, 1, 30);
-            Serial.printf("B:%d\n", baseResolution);
+            pulseMultiplier = constrain(pulseMultiplier + p, 1, 50);
+            Serial.printf("B:%d\n", pulseMultiplier);
         } else {
-            // Apply "Force" to velocity
-            // Every click adds 0.1 to 1.0 units (controlled by baseResolution)
-            currentVelocity += (p * (baseResolution / 10.0f));
+            // Velocity Bonus: Rotate fast = more sub-steps per click
+            float velocityBonus = 1.0;
+            if (pulseInterval < 12) velocityBonus = 3.5;
+            else if (pulseInterval < 25) velocityBonus = 2.0;
+            else if (pulseInterval < 45) velocityBonus = 1.3;
+
+            // Add tuned virtual steps
+            subStepBank += (p * (float)pulseMultiplier * 10.0f * velocityBonus);
         }
     }
 
-    // 4. PRECISION BLEED
-    if (connected) {
-        accumulator += currentVelocity;
-        currentVelocity *= friction; // Apply friction every loop
+    // 4. SUB-STEP BLEEDING (20 Threshold)
+    if (connected && abs(subStepBank) >= 1.0) {
+        int8_t toSend = 0;
+        
+        // Threshold: 20 sub-steps = 1 line.
+        if (subStepBank >= 20.0) {
+            toSend = 1;
+            subStepBank -= 20.0;
+        } else if (subStepBank <= -20.0) {
+            toSend = -1;
+            subStepBank += 20.0;
+        }
 
-        if (abs(accumulator) >= 1.0) {
-            int8_t toSend = (accumulator > 0) ? 1 : -1;
-            accumulator -= toSend;
-            
+        if (toSend != 0) {
             uint8_t m[5] = {0, 0, 0, 0, 0};
             if (currentMode == MODE_VERTICAL) m[3] = toSend;
             else m[4] = toSend;
             inputMouse->setValue(m, 5);
             inputMouse->notify();
         }
-    } else {
-        currentVelocity = 0;
-        accumulator = 0;
+    } else if (!connected) {
+        subStepBank = 0;
+        physicalPulses = 0;
     }
 
-    delay(5); // 200Hz for buttery smooth response
+    delay(5); // 200Hz high-res loop
 }

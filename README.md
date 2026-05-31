@@ -3,7 +3,7 @@
 Bluetooth Low Energy (BLE) HID scrolling peripheral utilizing the ESP32-C3 microcontroller and a rotary encoder.
 
 ## Overview
-Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, tactile scrolling control. It features a momentum-based velocity engine for high-precision "sub-pixel" scrolling, compatible with any host supporting BLE HID without requiring specialized drivers.
+Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, tactile scrolling control. It features a pulse-multiplier velocity engine with configurable precision ratios, compatible with any host supporting BLE HID without requiring specialized drivers.
 
 ## Hardware Specifications
 - **Microcontroller:** ESP32-C3 Super Mini
@@ -20,21 +20,22 @@ Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, t
 
 ## Technical Implementation
 
-### Precision Momentum Engine
-The firmware utilizes a high-frequency (200Hz) execution loop to manage a virtual velocity model:
-- **Velocity Accumulation:** Encoder pulses apply force to a virtual wheel. One physical click corresponds to 0.1 to 3.0 units based on the sensitivity setting.
-- **Friction Model:** A decay factor of 0.92 is applied every 5ms, providing natural deceleration and fluid movement.
-- **Sub-Pixel Bleeding:** Movement is buffered as floating-point values and "bled" into integer-based HID reports, enabling sub-pixel precision for slow rotations.
+### Pulse-Multiplier Engine
+The firmware utilizes a high-resolution sub-step model (20 steps per line) with a configurable multiplier:
+- **High-Precision Gearing (B:1):** 1 physical encoder click generates 10 sub-steps. It requires exactly 2 physical clicks to trigger 1 line of scroll on the host system.
+- **Standard Gearing (B:2):** 1 physical click generates 20 sub-steps, resulting in a 1:1 rotation-to-line ratio.
+- **Velocity Acceleration:** Rapid rotation applies a dynamic bonus (up to 3.5x), allowing for high-speed navigation without sacrificing low-speed precision.
+- **Smoothing:** A high-frequency (200Hz) loop manages sub-step "bleeding" to the host, ensuring fluid movement.
 
 ### Operating Modes
 Modes are toggled via the encoder switch. The onboard LED indicates the active mode through blink frequency:
 1. **Vertical Scroll (Mode 0):** Standard Y-axis wheel reports. (1000ms blink)
 2. **Horizontal Scroll (Mode 1):** X-axis pan reports. (300ms blink)
-3. **Resolution (Mode 2):** Adjusts global sensitivity multiplier (1-30 scale). (100ms blink)
+3. **Resolution (Mode 2):** Adjusts the `pulseMultiplier` (B) on a 1-50 scale. (100ms blink)
 
 ### BLE HID Configuration
 - **Stack:** NimBLE-Arduino 2.5.0
-- **Security:** Bonding enabled; MITM protection and Secure Connections configured for compatibility with modern operating systems.
+- **Security:** Bonding enabled; MITM protection and Secure Connections configured for OS compatibility.
 - **Latency:** High-priority connection parameters (6ms - 12ms interval) requested upon connection.
 
 ## Setup & Deployment
