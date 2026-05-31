@@ -1,55 +1,62 @@
-# Scroller-C3
+# Scroller-Pro
 
-Bluetooth Low Energy (BLE) HID scrolling device built with ESP32-C3 and a rotary encoder. 
+Bluetooth Low Energy (BLE) HID scrolling peripheral utilizing the ESP32-C3 microcontroller and a rotary encoder.
 
 ## Overview
-This project transforms an ESP32-C3 Super Mini into a dedicated scrolling peripheral. By leveraging the BLE HID protocol, it acts as a native mouse device, allowing for precise, tactile scroll control on any Bluetooth-enabled host without additional software.
+Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, tactile scrolling control. It features a momentum-based velocity engine for high-precision "sub-pixel" scrolling, compatible with any host supporting BLE HID without requiring specialized drivers.
 
-## Hardware Requirements
-- **Microcontroller:** ESP32-C3 (Super Mini or similar).
-- **Sensor:** Incremental Rotary Encoder (EC11 or compatible).
-- **Wiring:**
-  - Encoder Phase A -> GPIO 4
-  - Encoder Phase B -> GPIO 5
-  - Encoder Switch (Button) -> GPIO 2
-  - Encoder GND -> GND
+## Hardware Specifications
+- **Microcontroller:** ESP32-C3 Super Mini
+- **Sensor:** Incremental Rotary Encoder (EC11)
+- **Clock Frequency:** 80 MHz (Optimized for thermal management and power efficiency)
 
-## Technical Architecture
-- **Protocol:** BLE HID (Human Interface Device).
-- **Interrupts:** 
-  - Hardware-level CHANGE interrupts on Phase A for low-latency rotation tracking.
-  - FALLING edge interrupt on GPIO 2 for mode switching.
-- **Operating Modes (Toggled via Button):**
-  1. **Vertical Scroll:** Standard mouse wheel behavior.
-  2. **Horizontal Scroll:** Pan behavior (tilt-wheel equivalent).
-  3. **Resolution:** Adjusts scroll sensitivity (1x to 10x multiplier).
-- **Debouncing:** 
-  - Software state tracking for rotation.
-  - 50ms software debounce + release-wait logic for the mode switch.
+### Pin Mapping
+| Component | Pin (GPIO) | Mode |
+| :--- | :--- | :--- |
+| Encoder CLK | 2 | Input (Pull-up, Interrupt) |
+| Encoder DT | 3 | Input (Pull-up) |
+| Encoder SW | 4 | Input (Pull-up, Interrupt) |
+| Onboard LED | 8 | Output (Active Low) |
 
-## Setup & Installation
+## Technical Implementation
 
-### Build Environment
-The project uses PlatformIO. Ensure you have the [PlatformIO Core](https://platformio.org/install) installed.
+### Precision Momentum Engine
+The firmware utilizes a high-frequency (200Hz) execution loop to manage a virtual velocity model:
+- **Velocity Accumulation:** Encoder pulses apply force to a virtual wheel. One physical click corresponds to 0.1 to 3.0 units based on the sensitivity setting.
+- **Friction Model:** A decay factor of 0.92 is applied every 5ms, providing natural deceleration and fluid movement.
+- **Sub-Pixel Bleeding:** Movement is buffered as floating-point values and "bled" into integer-based HID reports, enabling sub-pixel precision for slow rotations.
 
-### Compilation
-1. Navigate to the project directory:
+### Operating Modes
+Modes are toggled via the encoder switch. The onboard LED indicates the active mode through blink frequency:
+1. **Vertical Scroll (Mode 0):** Standard Y-axis wheel reports. (1000ms blink)
+2. **Horizontal Scroll (Mode 1):** X-axis pan reports. (300ms blink)
+3. **Resolution (Mode 2):** Adjusts global sensitivity multiplier (1-30 scale). (100ms blink)
+
+### BLE HID Configuration
+- **Stack:** NimBLE-Arduino 2.5.0
+- **Security:** Bonding enabled; MITM protection and Secure Connections configured for compatibility with modern operating systems.
+- **Latency:** High-priority connection parameters (6ms - 12ms interval) requested upon connection.
+
+## Setup & Deployment
+
+### Build Requirements
+- PlatformIO Core
+- Toolchain: espressif32 @ 7.0.1+
+
+### Installation
+1. Initialize the transmitter environment:
    ```bash
    cd transmiter
    ```
-2. Build and upload to the target:
+2. Compile and flash the firmware:
    ```bash
-   pio run --target upload
+   pio run --target upload --upload-port [PORT]
    ```
 
-### Pairing
-1. Power the device.
-2. Open Bluetooth settings on your host computer.
-3. Locate and pair with **Scroller-C3**.
-
-## Project Structure
-- `transmiter/src/main.cpp`: Main application logic and BLE HID stack.
-- `transmiter/platformio.ini`: Dependency management and build flags.
+### Host Pairing
+1. Power the device. The LED remains OFF until a connection is established.
+2. Search for **Scroller-Pro** in the host's Bluetooth manager.
+3. Establish a bond. The device will automatically reconnect on subsequent power cycles.
 
 ## License
 MIT License - Copyright (c) 2026 Azzar.
