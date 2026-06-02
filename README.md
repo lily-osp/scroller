@@ -3,40 +3,41 @@
 Bluetooth Low Energy (BLE) HID scrolling peripheral utilizing the ESP32-C3 microcontroller and a rotary encoder.
 
 ## Overview
-Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, tactile scrolling control. It features a pulse-multiplier velocity engine with configurable precision ratios, compatible with any host supporting BLE HID without requiring specialized drivers.
+Scroller-Pro implements a standalone BLE HID Mouse profile to provide precise, tactile scrolling control. It features a "Premium Engine" with dynamic acceleration and kinetic momentum, designed for maximum battery efficiency and zero-jitter precision.
 
 ## Hardware Specifications
 - **Microcontroller:** ESP32-C3 Super Mini
 - **Sensor:** Incremental Rotary Encoder (EC11)
-- **Clock Frequency:** 80 MHz (Optimized for thermal management and power efficiency)
+- **Clock Frequency:** 80 MHz (Capped for maximum battery efficiency while maintaining BLE stability)
 
 ### Pin Mapping
 | Component | Pin (GPIO) | Mode |
 | :--- | :--- | :--- |
 | Encoder CLK | 2 | Input (Pull-up, Interrupt) |
-| Encoder DT | 3 | Input (Pull-up) |
+| Encoder DT | 3 | Input (Pull-up, Interrupt) |
 | Encoder SW | 4 | Input (Pull-up, Interrupt) |
 | Onboard LED | 8 | Output (Active Low) |
 
 ## Technical Implementation
 
-### Pulse-Multiplier Engine
-The firmware utilizes a high-resolution sub-step model (20 steps per line) with a configurable multiplier:
-- **High-Precision Gearing (B:1):** 1 physical encoder click generates 10 sub-steps. It requires exactly 2 physical clicks to trigger 1 line of scroll on the host system.
-- **Standard Gearing (B:2):** 1 physical click generates 20 sub-steps, resulting in a 1:1 rotation-to-line ratio.
-- **Velocity Acceleration:** Rapid rotation applies a dynamic bonus (up to 3.5x), allowing for high-speed navigation without sacrificing low-speed precision.
-- **Smoothing:** A high-frequency (200Hz) loop manages sub-step "bleeding" to the host, ensuring fluid movement.
+### The Premium Engine
+The firmware utilizes a high-resolution sub-step model (20 steps per line) featuring:
+- **Zero-Jitter State-Machine:** A robust Quadrature Decoder with strict path-tracking instantly resets on invalid transitions, making electrical noise and reverse mechanical bounce mathematically impossible.
+- **Dynamic EMA Acceleration:** Slow rotations guarantee exact 1:1 precision. Fast rotations seamlessly scale the multiplier up to 5x using an Exponential Moving Average filter for organic acceleration.
+- **Kinetic Momentum:** High-velocity flicks store 20% of their energy as momentum, allowing the scroll to gracefully decay and glide after physical rotation stops.
+- **Proportional Delivery:** Instead of bottlenecking at 1 line per loop, the engine dynamically bundles up to 5 scroll lines per BLE packet during fast flicks, eliminating latency while letting the host OS handle graphical smoothness.
 
 ### Operating Modes
-Modes are toggled via the encoder switch. The onboard LED indicates the active mode through blink frequency:
-1. **Vertical Scroll (Mode 0):** Standard Y-axis wheel reports. (1000ms blink)
-2. **Horizontal Scroll (Mode 1):** X-axis pan reports. (300ms blink)
-3. **Resolution (Mode 2):** Adjusts the `pulseMultiplier` (B) on a 1-50 scale. (100ms blink)
+Modes are toggled cleanly via a single click of the encoder switch. A "Stealth LED" flashes briefly only during mode changes to conserve battery.
+1. **Vertical Scroll (Mode 0):** Standard Y-axis wheel reports. (2 rapid flashes)
+2. **Horizontal Scroll (Mode 1):** X-axis pan reports. (1 slow flash)
 
-### BLE HID Configuration
-- **Stack:** NimBLE-Arduino 2.5.0
-- **Security:** Bonding enabled; MITM protection and Secure Connections configured for OS compatibility.
-- **Latency:** High-priority connection parameters (6ms - 12ms interval) requested upon connection.
+### Power & Battery Optimizations
+Designed to run for weeks on a standard 500mAh LiPo battery:
+- **CPU & Radio:** Locked at 80MHz (minimum for BLE). TX Power set to `P18` for rock-solid stability.
+- **Tiered Advertising:** Advertises aggressively (20ms) for 30 seconds after disconnect for instant pairing, then drops to a low-power mode (1000ms).
+- **Deep Sleep:** Enters deep sleep after 5 minutes of inactivity. Wakes instantly via hardware interrupts (Encoder Rotation or Button Press).
+- **NVS Bonding:** Secure keys are explicitly stored in non-volatile memory to guarantee instant auto-reconnection after deep sleep cold-boots.
 
 ## Setup & Deployment
 
@@ -55,9 +56,9 @@ Modes are toggled via the encoder switch. The onboard LED indicates the active m
    ```
 
 ### Host Pairing
-1. Power the device. The LED remains OFF until a connection is established.
+1. Power the device. The LED will flash briefly upon boot.
 2. Search for **Scroller-Pro** in the host's Bluetooth manager.
-3. Establish a bond. The device will automatically reconnect on subsequent power cycles.
+3. Establish a bond. The device will automatically reconnect on subsequent power cycles and deep sleep wake-ups.
 
 ## License
 MIT License - Copyright (c) 2026 Azzar.
